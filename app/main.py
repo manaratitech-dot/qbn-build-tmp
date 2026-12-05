@@ -65,7 +65,10 @@ class Api:
     def sign_up(self, email, pw): return self._auth('signup', {'email': email, 'password': pw})
     def reset(self, email): return self._auth('recover', {'email': email})
 
-    def recover_with_link(self, link):
+    def recover_with_link(self, link, email=None):
+        code = re.sub(r'\s', '', link)
+        if email and re.fullmatch(r'\d{6,10}', code):
+            self._store(self._auth('verify', {'type': 'recovery', 'email': email, 'token': code})); return
         m = re.search(r'token=([A-Za-z0-9_-]+)', link) or re.fullmatch(r'\s*([A-Za-z0-9_-]{20,})\s*', link)
         if not m: raise ApiError('الرابط غير صحيح. انسخ رابط الرسالة كاملاً.')
         self._store(self._auth('verify', {'type': 'recovery', 'token_hash': m.group(1)}))
@@ -105,9 +108,10 @@ def ask_err(parent, e):
     m = str(e)
     if 'Invalid login' in m: m = 'البريد أو كلمة المرور غير صحيحة.'
     elif 'not confirmed' in m.lower(): m = 'لم يتم تأكيد البريد بعد. افتح رسالة التأكيد في بريدك ثم حاول مجدداً.'
-    elif 'expired' in m.lower() or 'invalid' in m.lower() and 'token' in m.lower(): m = 'انتهت صلاحية الرابط أو استُخدم من قبل. اطلب رابطاً جديداً.'
+    elif 'expired' in m.lower() or 'invalid' in m.lower() and 'token' in m.lower(): m = 'الرمز غير صحيح أو انتهت صلاحيته. اطلب رمزاً جديداً.'
     elif 'same' in m.lower() and 'password' in m.lower(): m = 'كلمة المرور الجديدة يجب أن تختلف عن القديمة.'
     elif 'weak' in m.lower() or 'at least' in m.lower(): m = 'كلمة المرور ضعيفة. استخدم 8 أحرف على الأقل مع أرقام وحروف.'
+    elif 'rate limit' in m.lower() or 'security purposes' in m.lower(): m = 'طلبات كثيرة خلال وقت قصير. انتظر قليلاً ثم حاول مرة أخرى.'
     elif 'Connection' in m or 'Max retries' in m: m = 'لا يوجد اتصال بالإنترنت أو الخادم غير متاح.'
     QMessageBox.warning(parent, 'خطأ', m)
 
@@ -168,9 +172,9 @@ class Login(QDialog):
         try: self.api.reset(e)
         except Exception as x: ask_err(self, x); return
         link, ok = QInputDialog.getText(self, 'تغيير كلمة المرور',
-            'أُرسلت رسالة إلى بريدك.\nلا تفتح الرابط. اضغط عليه بالزر الأيمن واختر «نسخ الرابط»، ثم الصقه هنا:')
+            'أُرسل رمز تحقق إلى بريدك.\nاكتب الرمز هنا:')
         if not ok or not link.strip(): return
-        try: self.api.recover_with_link(link.strip())
+        try: self.api.recover_with_link(link.strip(), e)
         except Exception as x: ask_err(self, x); return
         while True:
             p1, ok = QInputDialog.getText(self, 'كلمة مرور جديدة', 'اكتب كلمة المرور الجديدة (8 أحرف على الأقل):', QLineEdit.Password)
