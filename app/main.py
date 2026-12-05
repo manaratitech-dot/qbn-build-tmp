@@ -65,6 +65,17 @@ class Api:
     def sign_up(self, email, pw): return self._auth('signup', {'email': email, 'password': pw})
     def reset(self, email): return self._auth('recover', {'email': email})
 
+    def recover_with_link(self, link):
+        m = re.search(r'token=([A-Za-z0-9_-]+)', link) or re.fullmatch(r'\s*([A-Za-z0-9_-]{20,})\s*', link)
+        if not m: raise ApiError('الرابط غير صحيح. انسخ رابط الرسالة كاملاً.')
+        self._store(self._auth('verify', {'type': 'recovery', 'token_hash': m.group(1)}))
+
+    def set_password(self, pw):
+        r = self.s.put(f'{SUPABASE_URL}/auth/v1/user', json={'password': pw}, headers=self._h(), timeout=30)
+        if r.status_code >= 400:
+            d = r.json() if r.content else {}
+            raise ApiError(d.get('msg') or d.get('message') or str(d))
+
     def sign_out(self):
         try: self.s.post(f'{SUPABASE_URL}/auth/v1/logout', headers=self._h(), timeout=15)
         except Exception: pass
@@ -94,6 +105,9 @@ def ask_err(parent, e):
     m = str(e)
     if 'Invalid login' in m: m = 'البريد أو كلمة المرور غير صحيحة.'
     elif 'not confirmed' in m.lower(): m = 'لم يتم تأكيد البريد بعد. افتح رسالة التأكيد في بريدك ثم حاول مجدداً.'
+    elif 'expired' in m.lower() or 'invalid' in m.lower() and 'token' in m.lower(): m = 'انتهت صلاحية الرابط أو استُخدم من قبل. اطلب رابطاً جديداً.'
+    elif 'same' in m.lower() and 'password' in m.lower(): m = 'كلمة المرور الجديدة يجب أن تختلف عن القديمة.'
+    elif 'weak' in m.lower() or 'at least' in m.lower(): m = 'كلمة المرور ضعيفة. استخدم 8 أحرف على الأقل مع أرقام وحروف.'
     elif 'Connection' in m or 'Max retries' in m: m = 'لا يوجد اتصال بالإنترنت أو الخادم غير متاح.'
     QMessageBox.warning(parent, 'خطأ', m)
 
@@ -122,7 +136,12 @@ class Login(QDialog):
         c = self.creds()
         if not c: return
         try:
-            self.api.sign_in(*c); role = self.api.rpc('qbn_my_role')
+            self.api.sign_in(*c); self.enter()
+        except Exception as e: ask_err(self, e)
+
+    def enter(self):
+        try:
+            role = self.api.rpc('qbn_my_role')
             if not role:
                 self.api.sign_out()
                 QMessageBox.warning(self, 'غير مصرح', 'حسابك مسجل لكنه غير مضاف لقائمة المستخدمين. اطلب من المسؤول إضافتك.'); return
@@ -134,7 +153,11 @@ class Login(QDialog):
         if not c: return
         if len(c[1]) < 8: QMessageBox.warning(self, 'تنبيه', 'كلمة المرور 8 أحرف على الأقل.'); return
         try:
-            self.api.sign_up(*c)
+            d = self.api.sign_up(*c)
+            ids = d.get('identities', (d.get('user') or {}).get('identities'))
+            if ids == []:
+                QMessageBox.warning(self, 'البريد مسجل مسبقاً', 'هذا البريد لديه حساب من قبل.\n'
+                    'إن نسيت كلمة المرور اضغط «نسيت كلمة المرور» لتعيين كلمة جديدة.'); return
             QMessageBox.information(self, 'تم', 'أُنشئ الحساب. افتح رسالة التأكيد في بريدك، ثم سجّل الدخول.\n'
                                     'لن ترى البيانات إلا إذا أضافك المسؤول.')
         except Exception as e: ask_err(self, e)
@@ -142,8 +165,23 @@ class Login(QDialog):
     def forgot(self):
         e = self.email.text().strip().lower()
         if not e: QMessageBox.warning(self, 'تنبيه', 'اكتب بريدك أولاً.'); return
-        try: self.api.reset(e); QMessageBox.information(self, 'تم', 'أُرسل رابط تغيير كلمة المرور إلى بريدك.')
-        except Exception as x: ask_err(self, x)
+        try: self.api.reset(e)
+        except Exception as x: ask_err(self, x); return
+        link, ok = QInputDialog.getText(self, 'تغيير كلمة المرور',
+            'أُرسلت رسالة إلى بريدك.\nلا تفتح الرابط. اضغط عليه بالزر الأيمن واختر «نسخ الرابط»، ثم الصقه هنا:')
+        if not ok or not link.strip(): return
+        try: self.api.recover_with_link(link.strip())
+        except Exception as x: ask_err(self, x); return
+        while True:
+            p1, ok = QInputDialog.getText(self, 'كلمة مرور جديدة', 'اكتب كلمة المرور الجديدة (8 أحرف على الأقل):', QLineEdit.Password)
+            if not ok: self.api.sign_out(); return
+            p2, ok = QInputDialog.getText(self, 'كلمة مرور جديدة', 'أعد كتابتها للتأكيد:', QLineEdit.Password)
+            if not ok: self.api.sign_out(); return
+            if p1 != p2: QMessageBox.warning(self, 'تنبيه', 'كلمتا المرور غير متطابقتين.'); continue
+            if len(p1) < 8: QMessageBox.warning(self, 'تنبيه', '8 أحرف على الأقل.'); continue
+            try: self.api.set_password(p1); break
+            except Exception as x: ask_err(self, x)
+        QMessageBox.information(self, 'تم', 'تم تغيير كلمة المرور بنجاح.'); self.pw.setText(p1); self.enter()
 
 
 class Admin(QDialog):
