@@ -2,7 +2,11 @@ name: build-windows-exe
 
 on:
   push:
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -14,9 +18,17 @@ jobs:
           python-version: "3.12"
       - name: Install
         run: pip install PySide6 openpyxl requests pyinstaller
+      - name: Stamp build number
+        shell: bash
+        run: echo "${{ github.run_number }}" > app/build.txt
       - name: Build
         run: pyinstaller --noconfirm build_exe.spec
       - uses: actions/upload-artifact@v4
         with:
           name: QatarBusinessNavigator-windows
           path: dist/QatarBusinessNavigator.exe
+      - name: Publish release (auto-update source)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "b${{ github.run_number }}" dist/QatarBusinessNavigator.exe --title "Build ${{ github.run_number }}" --notes "Automatic build" --latest

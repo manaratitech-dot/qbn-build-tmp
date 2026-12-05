@@ -266,7 +266,7 @@ class Model(QAbstractTableModel):
 class Main(QMainWindow):
     def __init__(self, api, role):
         super().__init__(); self.api = api; self.role = role
-        self.setWindowTitle(f'{APP_AR} — {APP_EN}   ({api.email})'); self.resize(1400, 860); self.setLayoutDirection(Qt.RightToLeft)
+        self.setWindowTitle(f'{APP_AR} — {APP_EN}   ({api.email})   إصدار {build_no()}'); self.resize(1400, 860); self.setLayoutDirection(Qt.RightToLeft)
         self.timer = QTimer(self, singleShot=True, interval=500, timeout=self.refresh)
         self.search = QLineEdit(placeholderText='ابحث بالاسم أو رقم السجل أو الهاتف أو البريد…'); self.search.textChanged.connect(lambda: self.timer.start())
         self.muni = QComboBox(); self.conf = QComboBox(); self.cat = QComboBox()
@@ -415,10 +415,53 @@ class Main(QMainWindow):
         super().closeEvent(e)
 
 
+UPDATE_API = 'https://api.github.com/repos/manaratitech-dot/qbn-build-tmp/releases/latest'
+
+
+def build_no():
+    try: return int(open(resource('build.txt')).read().strip())
+    except Exception: return 0
+
+
+def check_update():
+    """يفحص GitHub عند التشغيل. إن وُجدت نسخة أحدث ينزّلها ويستبدل البرنامج ثم يعيد تشغيله."""
+    if not getattr(sys, 'frozen', False) or sys.platform != 'win32': return
+    try:
+        rel = requests.get(UPDATE_API, timeout=8).json()
+        new = int(str(rel.get('tag_name', 'b0')).lstrip('bv') or 0)
+        if new <= build_no(): return
+        url = next(a['browser_download_url'] for a in rel.get('assets', []) if a['name'].lower().endswith('.exe'))
+    except Exception: return
+    from PySide6.QtWidgets import QProgressDialog
+    dlg = QProgressDialog(f'يتم تنزيل التحديث رقم {new}…', None, 0, 100); dlg.setWindowTitle(APP_AR)
+    dlg.setLayoutDirection(Qt.RightToLeft); dlg.setMinimumDuration(0); dlg.setValue(0); QApplication.processEvents()
+    exe = sys.executable; tmp = exe + '.new'
+    try:
+        with requests.get(url, stream=True, timeout=60) as r:
+            r.raise_for_status(); total = int(r.headers.get('Content-Length', 0)) or 1; done = 0
+            with open(tmp, 'wb') as f:
+                for ch in r.iter_content(1 << 16):
+                    f.write(ch); done += len(ch); dlg.setValue(min(99, done * 100 // total)); QApplication.processEvents()
+        if os.path.getsize(tmp) < 10_000_000: raise ValueError('ملف ناقص')
+    except Exception as e:
+        dlg.close()
+        try: os.remove(tmp)
+        except Exception: pass
+        QMessageBox.warning(None, APP_AR, f'تعذّر تنزيل التحديث، سيعمل البرنامج بالنسخة الحالية.\n{e}'); return
+    bat = os.path.join(os.environ.get('TEMP', os.path.dirname(exe)), 'qbn_update.bat')
+    with open(bat, 'w', encoding='utf-8') as f:
+        f.write(f'@echo off\r\nchcp 65001 >nul\r\n:w\r\ntimeout /t 1 /nobreak >nul\r\n'
+                f'move /y "{tmp}" "{exe}" >nul 2>nul || goto w\r\nstart "" "{exe}"\r\ndel "%~f0"\r\n')
+    import subprocess
+    subprocess.Popen(['cmd', '/c', bat], creationflags=0x08000000)
+    sys.exit(0)
+
+
 def main():
     app = QApplication(sys.argv); app.setLayoutDirection(Qt.RightToLeft)
     app.setFont(QFont('Segoe UI' if sys.platform == 'win32' else 'Arial', 10))
     if os.path.exists(resource('icon.ico')): app.setWindowIcon(QIcon(resource('icon.ico')))
+    check_update()
     while True:
         api = Api(); dlg = Login(api)
         if dlg.exec() != QDialog.Accepted: sys.exit(0)
