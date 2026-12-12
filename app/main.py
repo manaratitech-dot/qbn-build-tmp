@@ -16,13 +16,14 @@ SUPABASE_URL = 'https://tdrevnhqzwxjecekgnjm.supabase.co'
 SUPABASE_KEY = 'sb_publishable_YmrB-oPJ5bLE9iKz4_ZihQ_pfgsdE5U'
 PAGE = 1000
 ALL = 'كل القطاعات'
+VERIFIED, VERIFIED_STATUS = '__verified__', 'مؤكد - وصل البريد'
 TABLE_COLS = [('name', 'الاسم'), ('sector', 'القطاع'), ('cr', 'رقم السجل'), ('mobile', 'الجوال'),
               ('phone', 'الأرضي'), ('email', 'البريد'), ('municipality', 'البلدية'), ('confidence', 'الثقة')]
 LABELS = {'category': 'الفئة', 'sector': 'القطاع', 'sector_src': 'مصدر التصنيف', 'cr': 'رقم السجل التجاري',
     'cr_match': 'درجة المطابقة مع السجل', 'name': 'الاسم', 'name_ar': 'الاسم بالعربية', 'trade_names': 'أسماء تجارية',
     'mobile': 'الجوال', 'mobile_other': 'جوالات أخرى', 'phone': 'هاتف أرضي', 'phone_extra': 'رقم إضافي من دليل الغرفة',
     'phone_shared': 'هاتف مشترك مع جهة أخرى', 'fax': 'فاكس', 'whatsapp': 'واتساب', 'email': 'البريد الإلكتروني',
-    'email_check': 'فحص البريد', 'email_other': 'إيميلات أخرى', 'website': 'الموقع', 'facebook': 'فيسبوك',
+    'email_check': 'فحص البريد', 'email_status': 'حالة إرسال البريد', 'email_status_at': 'تاريخ تأكيد البريد', 'email_other': 'إيميلات أخرى', 'website': 'الموقع', 'facebook': 'فيسبوك',
     'instagram': 'إنستغرام', 'x': 'إكس', 'linkedin': 'لينكدإن', 'tiktok': 'تيك توك', 'youtube': 'يوتيوب',
     'snapchat': 'سناب شات', 'pobox': 'صندوق البريد', 'activity': 'النشاط', 'legal_form': 'الشكل القانوني',
     'cr_expiry': 'انتهاء السجل', 'license_expiry': 'انتهاء الترخيص', 'licenses': 'تراخيص سارية',
@@ -308,6 +309,12 @@ class Main(QMainWindow):
         except Exception as e: ask_err(self, e); rows = []
         self.sectors.blockSignals(True); self.sectors.clear()
         self.sectors.addItem(f"{ALL}  ({sum(r['n'] for r in rows):,})")
+        try:
+            r = self.api.req('GET', 'qbn_companies', {'select': 'id', 'email_status': 'eq.' + VERIFIED_STATUS, 'limit': 1}, headers={'Prefer': 'count=exact'})
+            nv = int(r.headers.get('Content-Range', '*/0').split('/')[-1] or 0)
+        except Exception: nv = 0
+        it = QListWidgetItem(f"✅ إيميلات مؤكدة  ({nv:,})"); it.setData(Qt.UserRole, VERIFIED)
+        it.setForeground(QColor('#1E7B45')); f = it.font(); f.setBold(True); it.setFont(f); self.sectors.addItem(it)
         for r in sorted(rows, key=lambda r: (r['sector'] == 'غير مصنف', -r['n'])):
             it = QListWidgetItem(f"{r['sector']}  ({r['n']:,})"); it.setData(Qt.UserRole, r['sector']); self.sectors.addItem(it)
         self.sectors.setCurrentRow(0); self.sectors.blockSignals(False)
@@ -315,7 +322,8 @@ class Main(QMainWindow):
     def params(self):
         p = []
         it = self.sectors.currentItem()
-        if it and it.data(Qt.UserRole): p.append(('sector', 'eq.' + it.data(Qt.UserRole)))
+        if it and it.data(Qt.UserRole) == VERIFIED: p.append(('email_status', 'eq.' + VERIFIED_STATUS))
+        elif it and it.data(Qt.UserRole): p.append(('sector', 'eq.' + it.data(Qt.UserRole)))
         for box, col in ((self.muni, 'municipality'), (self.conf, 'confidence'), (self.cat, 'category')):
             if box.currentIndex() > 0: p.append((col, 'eq.' + box.currentText()))
         if self.has_phone.isChecked(): p.append(('or', '(mobile.not.is.null,phone.not.is.null,whatsapp.not.is.null)'))
@@ -361,6 +369,7 @@ class Main(QMainWindow):
         for k, lab in LABELS.items():
             v = r.get(k)
             if not v or k in ('name', 'name_ar'): continue
+            if k == 'email_status_at': v = str(v)[:16].replace('T', ' ')
             if k in ('website', 'facebook', 'instagram', 'x', 'linkedin', 'tiktok', 'youtube', 'snapchat', 'whatsapp') and str(v).startswith('http'):
                 v = f'<a href="{v}">{v}</a>'
             if k in LTR: h.append(f'<p><b>{lab}:</b></p><p dir="ltr" align="right">{v}</p>'); continue
