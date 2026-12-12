@@ -18,7 +18,7 @@ PAGE = 1000
 ALL = 'كل القطاعات'
 VERIFIED, VERIFIED_STATUS = '__verified__', 'مؤكد - وصل البريد'
 # أقسام ردود الشركات من صفحة التأكيد: (المفتاح، العنوان، العمود، القيمة، اللون)
-SPECIAL = [(VERIFIED, '✅ إيميلات مؤكدة', 'email_status', VERIFIED_STATUS, '#1E7B45'),
+SPECIAL = [(VERIFIED, '✅ إيميلات مؤكدة', 'delivery_status', VERIFIED_STATUS, '#1E7B45'),
            ('__confirmed__', '👍 أكّدوا بياناتهم', 'response_status', 'أكّد بياناته', '#0066cc'),
            ('__corrected__', '✏️ طلبوا تعديل البيانات', 'response_status', 'طلب تعديل', '#B25E00'),
            ('__removed__', '🗑️ طلبوا الحذف', 'response_status', 'طلب الحذف / إلغاء الاشتراك', '#9A3B2E')]
@@ -30,7 +30,7 @@ LABELS = {'category': 'الفئة', 'sector': 'القطاع', 'sector_src': 'م�
     'mobile': 'الجوال', 'mobile_other': 'جوالات أخرى', 'phone': 'هاتف أرضي', 'phone_extra': 'رقم إضافي من دليل الغرفة',
     'phone_shared': 'هاتف مشترك مع جهة أخرى', 'fax': 'فاكس', 'whatsapp': 'واتساب', 'email': 'البريد الإلكتروني',
     'email_check': 'فحص البريد', 'email_status': 'حالة إرسال البريد', 'email_status_at': 'تاريخ تأكيد البريد',
-    'response_status': 'رد الشركة', 'response_at': 'تاريخ الرد', 'resp_name': 'الاسم الصحيح (من الشركة)', 'resp_email': 'البريد الصحيح (من الشركة)',
+    'delivery_status': 'تسليم البريد (Resend)', 'campaign_sent_at': 'تاريخ إرسال الحملة', 'response_status': 'رد الشركة', 'response_at': 'تاريخ الرد', 'resp_name': 'الاسم الصحيح (من الشركة)', 'resp_email': 'البريد الصحيح (من الشركة)',
     'resp_phone': 'الهاتف الصحيح (من الشركة)', 'resp_notes': 'ملاحظات الشركة', 'email_other': 'إيميلات أخرى', 'website': 'الموقع', 'facebook': 'فيسبوك',
     'instagram': 'إنستغرام', 'x': 'إكس', 'linkedin': 'لينكدإن', 'tiktok': 'تيك توك', 'youtube': 'يوتيوب',
     'snapchat': 'سناب شات', 'pobox': 'صندوق البريد', 'activity': 'النشاط', 'legal_form': 'الشكل القانوني',
@@ -380,7 +380,7 @@ class Main(QMainWindow):
         for k, lab in LABELS.items():
             v = r.get(k)
             if not v or k in ('name', 'name_ar'): continue
-            if k in ('email_status_at', 'response_at'): v = str(v)[:16].replace('T', ' ')
+            if k in ('email_status_at', 'response_at', 'campaign_sent_at'): v = str(v)[:16].replace('T', ' ')
             if k in ('website', 'facebook', 'instagram', 'x', 'linkedin', 'tiktok', 'youtube', 'snapchat', 'whatsapp') and str(v).startswith('http'):
                 v = f'<a href="{v}">{v}</a>'
             if k in LTR: h.append(f'<p><b>{lab}:</b></p><p dir="ltr" align="right">{v}</p>'); continue
