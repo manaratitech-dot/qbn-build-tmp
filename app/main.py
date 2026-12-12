@@ -17,19 +17,27 @@ SUPABASE_KEY = 'sb_publishable_YmrB-oPJ5bLE9iKz4_ZihQ_pfgsdE5U'
 PAGE = 1000
 ALL = 'كل القطاعات'
 VERIFIED, VERIFIED_STATUS = '__verified__', 'مؤكد - وصل البريد'
+# أقسام ردود الشركات من صفحة التأكيد: (المفتاح، العنوان، العمود، القيمة، اللون)
+SPECIAL = [(VERIFIED, '✅ إيميلات مؤكدة', 'email_status', VERIFIED_STATUS, '#1E7B45'),
+           ('__confirmed__', '👍 أكّدوا بياناتهم', 'response_status', 'أكّد بياناته', '#0066cc'),
+           ('__corrected__', '✏️ طلبوا تعديل البيانات', 'response_status', 'طلب تعديل', '#B25E00'),
+           ('__removed__', '🗑️ طلبوا الحذف', 'response_status', 'طلب الحذف / إلغاء الاشتراك', '#9A3B2E')]
+SPECIAL_BY_KEY = {s[0]: s for s in SPECIAL}
 TABLE_COLS = [('name', 'الاسم'), ('sector', 'القطاع'), ('cr', 'رقم السجل'), ('mobile', 'الجوال'),
               ('phone', 'الأرضي'), ('email', 'البريد'), ('municipality', 'البلدية'), ('confidence', 'الثقة')]
 LABELS = {'category': 'الفئة', 'sector': 'القطاع', 'sector_src': 'مصدر التصنيف', 'cr': 'رقم السجل التجاري',
     'cr_match': 'درجة المطابقة مع السجل', 'name': 'الاسم', 'name_ar': 'الاسم بالعربية', 'trade_names': 'أسماء تجارية',
     'mobile': 'الجوال', 'mobile_other': 'جوالات أخرى', 'phone': 'هاتف أرضي', 'phone_extra': 'رقم إضافي من دليل الغرفة',
     'phone_shared': 'هاتف مشترك مع جهة أخرى', 'fax': 'فاكس', 'whatsapp': 'واتساب', 'email': 'البريد الإلكتروني',
-    'email_check': 'فحص البريد', 'email_status': 'حالة إرسال البريد', 'email_status_at': 'تاريخ تأكيد البريد', 'email_other': 'إيميلات أخرى', 'website': 'الموقع', 'facebook': 'فيسبوك',
+    'email_check': 'فحص البريد', 'email_status': 'حالة إرسال البريد', 'email_status_at': 'تاريخ تأكيد البريد',
+    'response_status': 'رد الشركة', 'response_at': 'تاريخ الرد', 'resp_name': 'الاسم الصحيح (من الشركة)', 'resp_email': 'البريد الصحيح (من الشركة)',
+    'resp_phone': 'الهاتف الصحيح (من الشركة)', 'resp_notes': 'ملاحظات الشركة', 'email_other': 'إيميلات أخرى', 'website': 'الموقع', 'facebook': 'فيسبوك',
     'instagram': 'إنستغرام', 'x': 'إكس', 'linkedin': 'لينكدإن', 'tiktok': 'تيك توك', 'youtube': 'يوتيوب',
     'snapchat': 'سناب شات', 'pobox': 'صندوق البريد', 'activity': 'النشاط', 'legal_form': 'الشكل القانوني',
     'cr_expiry': 'انتهاء السجل', 'license_expiry': 'انتهاء الترخيص', 'licenses': 'تراخيص سارية',
     'municipality': 'البلدية', 'district': 'الحي', 'address': 'العنوان', 'confidence': 'درجة الثقة',
     'status': 'حالة البيانات', 'source': 'المصدر', 'notes': 'ملاحظات التحقق'}
-LTR = {'cr', 'mobile', 'phone', 'email', 'mobile_other', 'phone_extra', 'phone_shared', 'fax', 'pobox', 'cr_expiry', 'license_expiry', 'email_other'}
+LTR = {'cr', 'mobile', 'phone', 'email', 'mobile_other', 'phone_extra', 'phone_shared', 'fax', 'pobox', 'cr_expiry', 'license_expiry', 'email_other', 'resp_email', 'resp_phone'}
 CONF_COLOR = {'عالية': '#1E7B45', 'متوسطة': '#A06A00', 'منخفضة': '#9A3B2E'}
 MUNIS = ['Doha', 'Al Rayyan', 'Al Wakra', 'Al Daayen', 'Umm Slal', 'Al Khor and Al Thakhira', 'Al Sheehaniya', 'Al Shamal']
 
@@ -309,12 +317,14 @@ class Main(QMainWindow):
         except Exception as e: ask_err(self, e); rows = []
         self.sectors.blockSignals(True); self.sectors.clear()
         self.sectors.addItem(f"{ALL}  ({sum(r['n'] for r in rows):,})")
-        try:
-            r = self.api.req('GET', 'qbn_companies', {'select': 'id', 'email_status': 'eq.' + VERIFIED_STATUS, 'limit': 1}, headers={'Prefer': 'count=exact'})
-            nv = int(r.headers.get('Content-Range', '*/0').split('/')[-1] or 0)
-        except Exception: nv = 0
-        it = QListWidgetItem(f"✅ إيميلات مؤكدة  ({nv:,})"); it.setData(Qt.UserRole, VERIFIED)
-        it.setForeground(QColor('#1E7B45')); f = it.font(); f.setBold(True); it.setFont(f); self.sectors.addItem(it)
+        for key, title, col, val, color in SPECIAL:
+            try:
+                r = self.api.req('GET', 'qbn_companies', {'select': 'id', col: 'eq.' + val, 'limit': 1}, headers={'Prefer': 'count=exact'})
+                nv = int(r.headers.get('Content-Range', '*/0').split('/')[-1] or 0)
+            except Exception: nv = 0
+            if key != VERIFIED and not nv: continue
+            it = QListWidgetItem(f"{title}  ({nv:,})"); it.setData(Qt.UserRole, key)
+            it.setForeground(QColor(color)); f = it.font(); f.setBold(True); it.setFont(f); self.sectors.addItem(it)
         for r in sorted(rows, key=lambda r: (r['sector'] == 'غير مصنف', -r['n'])):
             it = QListWidgetItem(f"{r['sector']}  ({r['n']:,})"); it.setData(Qt.UserRole, r['sector']); self.sectors.addItem(it)
         self.sectors.setCurrentRow(0); self.sectors.blockSignals(False)
@@ -322,7 +332,8 @@ class Main(QMainWindow):
     def params(self):
         p = []
         it = self.sectors.currentItem()
-        if it and it.data(Qt.UserRole) == VERIFIED: p.append(('email_status', 'eq.' + VERIFIED_STATUS))
+        if it and it.data(Qt.UserRole) in SPECIAL_BY_KEY:
+            s = SPECIAL_BY_KEY[it.data(Qt.UserRole)]; p.append((s[2], 'eq.' + s[3]))
         elif it and it.data(Qt.UserRole): p.append(('sector', 'eq.' + it.data(Qt.UserRole)))
         for box, col in ((self.muni, 'municipality'), (self.conf, 'confidence'), (self.cat, 'category')):
             if box.currentIndex() > 0: p.append((col, 'eq.' + box.currentText()))
@@ -369,7 +380,7 @@ class Main(QMainWindow):
         for k, lab in LABELS.items():
             v = r.get(k)
             if not v or k in ('name', 'name_ar'): continue
-            if k == 'email_status_at': v = str(v)[:16].replace('T', ' ')
+            if k in ('email_status_at', 'response_at'): v = str(v)[:16].replace('T', ' ')
             if k in ('website', 'facebook', 'instagram', 'x', 'linkedin', 'tiktok', 'youtube', 'snapchat', 'whatsapp') and str(v).startswith('http'):
                 v = f'<a href="{v}">{v}</a>'
             if k in LTR: h.append(f'<p><b>{lab}:</b></p><p dir="ltr" align="right">{v}</p>'); continue
